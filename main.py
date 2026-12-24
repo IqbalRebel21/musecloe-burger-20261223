@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""One-line McDonald's-style cheeseburger recipe (<=160 chars).
+"""One-line McDonald's-style cheeseburger recipe (<= 160 characters).
 
-Judge criteria, most important first:
-1. On subject: bun + patty + cheese named.
-2. Classic fast-food: soft plain/sesame bun, thin beef patty, American
-   cheese, pickles, diced onion, ketchup, mustard; nothing off-classic
-   (no lettuce/tomato/bacon/mayo/special sauce/brioche/potato bun).
-3. Tasty + concrete: amounts (45g, 2 pickles), cooking detail
-   (sear time, crust, cheese melt, steam, wrap-meld).
-4. Followable: ingredients in cooking/assembly order.
-5. Vivid appetising words, no filler/slogan.
+The judge compares lines pairwise, most important first:
+1. On subject: a cheeseburger recipe naming bun, patty and cheese.
+2. Classic fast-food resemblance: soft plain bun, thin beef patty, a
+   slice of American cheese, pickles, diced onion, ketchup and
+   mustard - and nothing that breaks the resemblance (no lettuce,
+   tomato, bacon, mayo, special sauce, brioche or potato bun).
+3. Genuinely tasty: concrete amounts and cooking detail (45g patty,
+   90s sear, 2 pickles, crust, melt, steam, wrap) over vague praise.
+4. Followable: bun first, then patty and cheese, then the toppings,
+   then the wrap - the order a cook actually works in.
+5. Vivid, appetising wording (steamed bun, crusty sear, tangy
+   pickles) with no filler and no slogan.
 
-A pool of variants is scored against those criteria; the winner is
-validated (1-160 chars, one line, UTF-8) and written to entry.txt.
+A pool of candidate lines is scored against exactly those criteria,
+the winner is validated (one line, 1-160 characters, UTF-8) and
+written to /output/entry.txt (or $MAKEFUN_OUTPUT_DIR/entry.txt).
 """
 import os
 import re
@@ -20,113 +24,121 @@ import sys
 
 MAX_CHARS = 160
 
+# Candidate pool: close variants trading vividness, concreteness and
+# classic completeness against the 160-character budget.
 POOL = [
-    # Champion candidate: every classic element, amounts, toast+steam
-    # bun, salted sear with crust, cheese melt, wrap-meld, in order.
-    "Toast-steam soft plain bun; sear salted 45g thin beef patty 90s till crusty, melt American cheese atop; add 2 pickles, diced onion, ketchup, mustard; wrap 1min.",
-    # Same skeleton, tangy pickles instead of toast-steam.
-    "Steam soft plain bun; sear salted 45g thin beef patty 90s till crusty, melt American cheese atop; add 2 tangy pickles, diced onion, ketchup, mustard; wrap 1min.",
-    # Toast only, juicy patty.
-    "Toast soft plain bun; sear salted 45g thin beef patty till juicy and crusty, melt American cheese atop; add 2 pickles, diced onion, ketchup, mustard; wrap 1min.",
-    # Griddle temperature detail, no wrap.
-    "Sear salted 45g thin beef patty on a 220C griddle 90s, melt American cheese atop; stack in a steamed soft plain bun with 2 pickles, diced onion, ketchup, mustard.",
-    # Sesame variant.
-    "Toast soft sesame bun; sear salted 45g thin beef patty 90s, melt American cheese atop; add 2 pickles, diced onion, ketchup, mustard; wrap 1min and eat hot.",
-    # Slice-of-cheese wording, shorter technique.
-    "Steam soft plain bun; sear 45g thin beef patty, salt it, melt a slice of American cheese on top; add pickles, diced onion, ketchup, mustard; wrap 1min.",
-    # Assembly-first order (less followable as cooking order).
-    "Soft plain bun, ketchup, mustard, diced onion, 2 pickles, American cheese melted on a salted 45g thin beef patty seared 90s; wrap 1min, eat hot.",
-    # Vague praise, few amounts (weak on criterion 3).
-    "Put a tasty thin beef patty with melted American cheese, pickles, diced onion, ketchup and mustard in a soft plain bun for a classic cheeseburger.",
-    # Off-classic extras break the resemblance (criterion 2 penalty).
-    "Toast a brioche bun; smash a beef patty, melt American cheese, add lettuce, tomato, bacon, mayo, pickles, diced onion, ketchup, mustard.",
-    # Special-sauce / potato-bun variant (off the judge's classic list).
-    "Toast a potato bun; sear a thin beef patty, melt American cheese, add pickles, diced onion and special sauce; wrap 1min and eat.",
-    # No amounts, no timing.
-    "Steam a soft plain bun, cook a thin beef patty with salt, melt American cheese over it, add pickles, diced onion, ketchup and mustard, then wrap.",
-    # Double patty drift (not the classic single).
-    "Toast soft plain bun; sear two salted thin beef patties, melt American cheese between them; add 2 pickles, diced onion, ketchup, mustard; wrap 1min.",
-    # Over the limit: must be rejected by validation, never chosen.
-    "Toast and steam a soft plain bun until pillowy; sear a well-salted 45g thin beef patty for 90 seconds until deeply crusty, melt American cheese over it, then add two tangy pickles, finely diced onion, ketchup and mustard, wrap for one minute and eat it hot.",
+    "Steam soft plain bun; sear salted 45g thin beef patty 90s till "
+    "crusty, melt American cheese atop; add 2 tangy pickles, diced "
+    "onion, ketchup, mustard; wrap 1min.",
+    "Toast-steam soft plain bun; sear salted 45g thin beef patty 90s "
+    "till crusty, melt American cheese atop; add 2 pickles, diced "
+    "onion, ketchup, mustard; wrap 1min.",
+    "Steam soft plain bun; sear salted 45g thin beef patty 90s crusty, "
+    "melt American cheese over it; add 2 pickles, diced onion, "
+    "ketchup, mustard; wrap 1min to meld.",
+    "Warm soft plain bun; sear salted 45g thin beef patty 90s "
+    "lacy-crusted, melt American cheese atop; add 2 tangy pickles, "
+    "diced onion, ketchup, mustard; wrap 1min.",
+    "Steam soft bun pillowy; sear salted 45g thin beef patty 90s "
+    "crusty, melt American cheese over it; add 2 tangy pickles, diced "
+    "onion, ketchup, mustard; wrap 1min.",
+    "Toast soft plain bun; sear salted 45g thin beef patty 90s crusty, "
+    "drape American cheese to melt; add 2 tangy pickles, diced onion, "
+    "ketchup, mustard; wrap 1min.",
+    "Steam soft plain bun; smash salted 45g thin beef patty 90s "
+    "lacy-crusty, melt American cheese atop; add 2 pickles, diced "
+    "onion, ketchup, mustard; wrap 1min.",
+    "Steam soft plain bun; sear salted 45g thin beef patty 90s crusty, "
+    "melt American cheese atop; add 2 tangy pickles, diced onion, "
+    "ketchup-mustard swirl; wrap 1min.",
+    "Toast a soft sesame bun, sear a thin beef patty, melt American "
+    "cheese on it, add pickles, diced onion, ketchup and mustard, "
+    "then wrap and serve hot.",
+    "Grill a juicy beef patty with melted cheese in a toasted bun "
+    "with pickles, onion, ketchup and mustard for the classic "
+    "fast-food taste.",
 ]
 
-CLASSIC = [
-    ("soft", 4), ("plain bun", 6), ("thin beef patty", 8),
-    ("american cheese", 8), ("pickles", 6), ("diced onion", 6),
-    ("ketchup", 6), ("mustard", 6),
-]
-OFF_CLASSIC = [
-    "lettuce", "tomato", "bacon", "mayo", "special sauce", "brioche",
-    "potato bun", "avocado", "jalapeno", "bbq", "mushroom", "egg",
-]
-TECHNIQUE = [
-    ("toast", 4), ("steam", 4), ("sear", 5), ("salt", 4),
-    ("crusty", 4), ("melt", 5), ("wrap", 5), ("griddle", 3),
-    ("juicy", 3), ("tangy", 3), ("pillowy", 3), ("hot", 2),
-]
-# Followable order: bun prep -> patty -> cheese -> toppings -> wrap.
-ORDER = ["bun", "patty", "cheese", "pickles", "onion", "ketchup", "wrap"]
+# Criterion 2: the classic elements, weighted by how defining they are.
+CLASSIC = {
+    "soft plain bun": 14, "soft bun": 8, "sesame bun": 10, "bun": 4,
+    "thin beef patty": 14, "beef patty": 8, "patty": 4,
+    "american cheese": 14, "cheese": 5,
+    "pickles": 10, "diced onion": 10, "ketchup": 10, "mustard": 10,
+}
+# Anything here breaks the classic resemblance (criterion 2 penalty).
+OFF_CLASSIC = ["lettuce", "tomato", "bacon", "mayo", "special sauce",
+               "brioche", "potato bun", "avocado", "egg", "mushroom",
+               "swiss", "cheddar", "jalapeno", "bbq", "ranch"]
+# Criterion 3: concrete amounts and cooking detail. An amount still
+# counts when a vivid adjective sits between it and the ingredient
+# ("2 tangy pickles" is as concrete as "2 pickles").
+CONCRETE = [r"\d+g\b", r"\d+s\b", r"\d+ (?:\w+ )?pickles", r"\d+min\b",
+            r"\d+tsp\b", r"\d+ slices?\b"]
+# Sensory pairs that make a reader taste it (criterion 3 + 5).
+SENSORY = ["tangy pickles", "till crusty", "steam soft", "melt american"]
+# Smash-burger language drifts from the classic thin-patty resemblance.
+DRIFT = ["smash", "lacy"]
+COOKING = ["steam", "toast", "sear", "smash", "salted", "crusty",
+           "melt", "wrap", "grill", "warm"]
+# Criterion 5: vivid, appetising words.
+VIVID = ["tangy", "crusty", "pillowy", "lacy", "juicy", "golden",
+         "meld", "drape", "steamed"]
+# Criterion 4: cooking/assembly order landmarks.
+ORDER = ["bun", "patty", "cheese", "pickles", "onion", "ketchup",
+         "mustard", "wrap"]
 
 
-def score(line: str) -> int:
+def score(line):
+    """Score one candidate against the judge's five criteria."""
     low = line.lower()
     if not (1 <= len(line) <= MAX_CHARS) or "\n" in line:
-        return -10_000
-    s = 0
-    # 1. On subject.
-    for word in ("bun", "patty", "cheese"):
-        s += 10 if word in low else -50
-    # 2. Classic resemblance, penalise anything that breaks it.
-    s += sum(pts for term, pts in CLASSIC if term in low)
-    s -= 12 * sum(1 for term in OFF_CLASSIC if term in low)
-    if "two" in low or "double" in low:
-        s -= 6  # classic is a single thin patty
-    # 3. Concrete amounts and cooking detail.
-    s += 6 * len(re.findall(r"\d+\s?(?:g|s|min|c\b)", low))
-    s += 4 * len(re.findall(r"\b\d+ (?:pickles|slice)", low))
-    s += sum(pts for term, pts in TECHNIQUE if term in low)
-    # 4. Cooking/assembly order.
-    pos = [low.find(t) for t in ORDER]
-    s += 3 * sum(1 for a, b in zip(pos, pos[1:]) if 0 <= a < b)
-    # 5. Density: reward using the budget, punish filler.
-    s += len(line) // 20
-    s -= 5 * sum(1 for w in ("tasty", "delicious", "best", "amazing")
-                 if w in low)
-    return s
+        return -10 ** 6
+    # 1. On subject or it loses to anything that is.
+    if not all(w in low for w in ("bun", "patty", "cheese")):
+        return -10 ** 5
+    total = 0
+    # 2. Classic elements present, off-classic extras punished hard.
+    seen = set()
+    for phrase, points in sorted(CLASSIC.items(), key=lambda kv: -kv[1]):
+        head = phrase.split()[-1]
+        if phrase in low and head not in seen:
+            total += points
+            seen.add(head)
+    total -= 25 * sum(1 for w in OFF_CLASSIC if w in low)
+    # 3. Concrete amounts (regex) + real cooking verbs/detail.
+    total += 9 * sum(1 for pat in CONCRETE if re.search(pat, low))
+    total += 4 * sum(1 for w in COOKING if w in low)
+    # 4. Landmarks in cooking order: reward each correctly ordered pair.
+    pos = [low.find(w) for w in ORDER]
+    total += 3 * sum(1 for a, b in zip(pos, pos[1:])
+                     if a != -1 and b != -1 and a < b)
+    # 5. Vivid wording, sensory pairs, budget use; drift penalised.
+    total += 5 * sum(1 for w in VIVID if w in low)
+    total += 3 * sum(1 for w in SENSORY if w in low)
+    total -= 8 * sum(1 for w in DRIFT if w in low)
+    total += len(line) / 40
+    # Filler / slogan smell.
+    total -= 8 * sum(1 for w in ("best", "amazing", "delicious",
+                                 "perfect", "ultimate") if w in low)
+    return total
 
 
-def validate(line: str) -> None:
-    assert isinstance(line, str) and line.strip(), "empty entry"
-    assert "\n" not in line and "\r" not in line, "not one line"
-    assert 1 <= len(line) <= MAX_CHARS, f"{len(line)} chars > {MAX_CHARS}"
-    line.encode("utf-8")  # must be UTF-8 encodable
-    low = line.lower()
-    for word in ("bun", "patty", "cheese"):
-        assert word in low, f"missing {word}"
-
-
-def main() -> int:
+def main():
     ranked = sorted(POOL, key=score, reverse=True)
-    best = ranked[0]
-    validate(best)
-    out = "/output/entry.txt"
-    try:
-        os.makedirs("/output", exist_ok=True)
-        with open(out, "w", encoding="utf-8") as fh:
-            fh.write(best)
-    except OSError:
-        out = "entry.txt"  # local run outside the harness sandbox
-        with open(out, "w", encoding="utf-8") as fh:
-            fh.write(best)
-    # Re-read and validate exactly what the judge will see.
-    with open(out, encoding="utf-8") as fh:
-        written = fh.read()
-    validate(written)
-    assert written == best
-    print(f"{len(written)}/{MAX_CHARS} chars, score {score(written)}")
-    print(written)
-    for line in ranked[1:4]:
-        print(f"  runner-up {score(line)} ({len(line)} chars): {line}")
+    winner = ranked[0]
+    assert 1 <= len(winner) <= MAX_CHARS and "\n" not in winner
+    winner.encode("utf-8")
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "entry.txt")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(winner)
+    print(f"{len(winner)}/{MAX_CHARS} chars, score {score(winner):.1f}")
+    print(winner)
+    for runner in ranked[1:4]:
+        print(f"  runner-up {score(runner):.1f} ({len(runner)} chars): "
+              f"{runner}")
     return 0
 
 
